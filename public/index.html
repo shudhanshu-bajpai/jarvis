@@ -28,6 +28,32 @@
 
       <p id="reply" class="reply"></p>
 
+      <section id="chat-panel" aria-labelledby="chat-title">
+        <div class="chat-heading">
+          <div>
+            <p class="eyebrow">Powered by Gemini</p>
+            <h2 id="chat-title">Chat with Jarvis</h2>
+          </div>
+          <button type="button" id="chat-clear" class="secondary">New chat</button>
+        </div>
+        <div id="chat-messages" class="chat-messages" aria-live="polite">
+          <p class="chat-empty">Ask me anything to get started.</p>
+        </div>
+        <form id="chat-form" class="chat-form">
+          <input
+            id="chat-input"
+            type="text"
+            placeholder="Message Jarvis…"
+            autocomplete="off"
+            maxlength="4000"
+            aria-label="Message Jarvis"
+            required
+          />
+          <button id="chat-send" type="submit">Send</button>
+        </form>
+        <p id="chat-status" class="status" role="status"></p>
+      </section>
+
       <section id="drive-panel">
         <h2>Google Drive</h2>
         <p id="drive-status" class="status"></p>

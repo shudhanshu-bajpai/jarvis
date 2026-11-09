@@ -13,6 +13,7 @@ import {
 } from "./gmail.js";
 
 import { drive, driveConnected } from "./drive.js";
+import { generateReply, GeminiError } from "./gemini.js";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -27,6 +28,32 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: "15mb" }));
 app.use(express.static(path.resolve("public")));
+
+app.post("/integrations/webhook/gmail-events", (req, res) => {
+  const message = req.body?.message;
+  if (!message || typeof message !== "object" || typeof message.messageId !== "string") {
+    return res.status(400).json({ error: "Invalid Pub/Sub push envelope." });
+  }
+
+  let notification;
+  if (typeof message.data === "string") {
+    try {
+      notification = JSON.parse(Buffer.from(message.data, "base64").toString("utf8"));
+    } catch {
+      console.warn("Pub/Sub message received but its data was not JSON.", {
+        messageId: message.messageId,
+      });
+      return res.sendStatus(204);
+    }
+  }
+
+  console.log("Gmail Pub/Sub notification received.", {
+    messageId: message.messageId,
+    emailAddress: notification?.emailAddress,
+    historyId: notification?.historyId,
+  });
+  res.sendStatus(204);
+});
 
 app.get("/api/status", async (_req, res) => {
   const redirectUri = process.env.GOOGLE_REDIRECT_URI;
@@ -104,6 +131,19 @@ app.post("/api/drive/files", driveRoute(async (req, res) => {
 app.patch("/api/drive/files/:id", driveRoute(async (req, res) => {
   res.json({ file: await drive.update(req.params.id, req.body || {}) });
 }));
+
+app.post("/api/chat", async (req, res) => {
+  try {
+    const reply = await generateReply(req.body?.messages, process.env.GEMINI_API_KEY);
+    res.json({ reply });
+  } catch (error) {
+    if (error instanceof GeminiError) {
+      return res.status(error.status).json({ error: error.message });
+    }
+    console.error("Gemini request failed:", error.message);
+    res.status(502).json({ error: "Could not reach Gemini. Check your connection and try again." });
+  }
+});
 
 app.post("/api/command", async (req, res) => {
   try {

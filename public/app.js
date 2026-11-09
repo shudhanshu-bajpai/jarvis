@@ -155,6 +155,79 @@ form.addEventListener("submit", async (event) => {
   else renderEmails(data.emails || []);
 });
 
+const chatForm = document.getElementById("chat-form");
+const chatInput = document.getElementById("chat-input");
+const chatMessagesEl = document.getElementById("chat-messages");
+const chatStatus = document.getElementById("chat-status");
+const chatSend = document.getElementById("chat-send");
+let chatMessages = [];
+
+function renderChat() {
+  chatMessagesEl.replaceChildren();
+  if (!chatMessages.length) {
+    const empty = document.createElement("p");
+    empty.className = "chat-empty";
+    empty.textContent = "Ask me anything to get started.";
+    chatMessagesEl.append(empty);
+    return;
+  }
+  for (const message of chatMessages) {
+    const bubble = document.createElement("div");
+    bubble.className = `chat-message ${message.role}`;
+    bubble.textContent = message.text;
+    chatMessagesEl.append(bubble);
+  }
+  chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+}
+
+chatForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const text = chatInput.value.trim();
+  if (!text || chatSend.disabled) return;
+
+  if (chatMessages.length >= 20) chatMessages.splice(0, 2);
+  chatMessages.push({ role: "user", text });
+  renderChat();
+  chatInput.value = "";
+  chatStatus.textContent = "Jarvis is thinking…";
+  chatSend.disabled = true;
+
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: chatMessages }),
+    });
+    const isJson = response.headers.get("content-type")?.includes("application/json");
+    const data = isJson ? await response.json() : {};
+    if (!isJson && response.status === 404) {
+      throw new Error("Chat endpoint not found. Restart Jarvis with `npm start`, then reload the page.");
+    }
+    if (!isJson) throw new Error("Jarvis returned an unexpected response. Restart the server and try again.");
+    if (!response.ok) throw new Error(data.error || "Could not send your message.");
+    chatMessages.push({ role: "model", text: data.reply });
+    chatMessages = chatMessages.slice(-20);
+    chatStatus.textContent = "";
+    renderChat();
+  } catch (error) {
+    chatMessages.pop();
+    renderChat();
+    chatInput.value = text;
+    chatStatus.textContent = error.message;
+  } finally {
+    chatSend.disabled = false;
+    chatInput.focus();
+  }
+});
+
+document.getElementById("chat-clear").addEventListener("click", () => {
+  if (chatSend.disabled) return;
+  chatMessages = [];
+  chatStatus.textContent = "";
+  renderChat();
+  chatInput.focus();
+});
+
 emailsEl.addEventListener("click", (event) => {
   const target = event.target.closest("[data-id]");
   if (!target) return;

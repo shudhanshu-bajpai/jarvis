@@ -27,6 +27,7 @@ PORT=3000
 GOOGLE_CLIENT_ID=...
 GOOGLE_CLIENT_SECRET=...
 GOOGLE_REDIRECT_URI=http://localhost:3000/auth/google/callback
+GEMINI_API_KEY=...
 ```
 
 ```bash
@@ -51,9 +52,12 @@ Uploads and new folders go into the currently browsed folder; from search or Tra
 
 Commands: `drive files`, `show my drive`, or `search drive budget`. Gmail commands continue to work.
 
+Use the **Chat with Jarvis** panel to have a conversation powered by Gemini. Chat history is kept in the current page and sent to Gemini through the local server; the API key remains in `.env` and is never sent to the browser. The chat is separate from Gmail and Drive commands.
+
 The full `https://www.googleapis.com/auth/drive` scope is required to manage your existing files. Google may require adding this scope to the OAuth consent screen's Data Access configuration. Keep your account listed as a test user while the OAuth app is in testing.
 
 API routes:
+- `POST /integrations/webhook/gmail-events` accepts Pub/Sub push notifications and logs the Gmail address and history ID. Configure a Pub/Sub push subscription to target the public HTTPS URL for this route. Gmail must also be configured to publish mailbox changes to the subscription's topic; publishing a test message in Pub/Sub only tests delivery, it does not create a Gmail event. This endpoint acknowledges notifications but does not yet fetch changed emails.
 - `GET /api/drive/files?search=budget&parent=FOLDER_ID&trash=false&pageToken=...`
 - `POST /api/drive/files` with `{ "name": "Projects", "folder": true, "parent": "root" }`, or `{ "name": "file.txt", "content": "BASE64", "mimeType": "text/plain", "parent": "root" }`
 - `PATCH /api/drive/files/:id` with `name`, `parent`, or boolean `trashed`.
