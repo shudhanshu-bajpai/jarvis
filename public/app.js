@@ -9,6 +9,9 @@ const detailView = document.getElementById("detail-view");
 const detailEl = document.getElementById("email-detail");
 const loadInboxBtn = document.getElementById("load-inbox");
 const backBtn = document.getElementById("back-to-list");
+const webhookStatusEl = document.getElementById("gmail-webhook-status");
+const webhookEmailsEl = document.getElementById("gmail-webhook-emails");
+let lastWebhookMessageId = null;
 
 function field(label, value) {
   if (!value) return "";
@@ -20,8 +23,8 @@ function field(label, value) {
   `;
 }
 
-function renderEmails(emails = []) {
-  showList();
+function renderEmails(emails = [], showListView = true) {
+  if (showListView) showList();
   if (!emails.length) {
     emailsEl.innerHTML = '<p class="status">No emails to show.</p>';
     return;
@@ -108,7 +111,7 @@ async function loadStatus() {
   }
 }
 
-async function loadInbox() {
+async function loadInbox({ showListView = true } = {}) {
   replyEl.textContent = "Loading inbox…";
   const res = await fetch("/api/emails?max=15");
   const data = await res.json();
@@ -118,7 +121,47 @@ async function loadInbox() {
     return;
   }
   replyEl.textContent = `${data.emails.length} email${data.emails.length === 1 ? "" : "s"} in inbox.`;
-  renderEmails(data.emails);
+  renderEmails(data.emails, showListView);
+}
+
+async function pollGmailWebhook() {
+  const res = await fetch("/api/gmail-events/latest");
+  if (!res.ok) throw new Error("Could not check for Gmail webhook notifications.");
+  const { notification } = await res.json();
+  if (!notification) return;
+
+  const receivedAt = new Date(notification.receivedAt).toLocaleString();
+  webhookStatusEl.textContent = notification.historyId
+    ? `Webhook received at ${receivedAt} · ${notification.emailAddress || "Gmail"} · ${notification.emails?.length || 0} new message(s)`
+    : `Pub/Sub webhook received at ${receivedAt}.`;
+
+  renderWebhookEmails(notification.emails || []);
+
+  if (notification.messageId !== lastWebhookMessageId) {
+    lastWebhookMessageId = notification.messageId;
+    await loadInbox({ showListView: detailView.hidden });
+  }
+}
+
+function renderWebhookEmails(emails) {
+  webhookEmailsEl.replaceChildren();
+  if (!emails.length) return;
+
+  for (const email of emails) {
+    const card = document.createElement("article");
+    card.className = "email-card";
+    card.innerHTML = `
+      ${field("From", email.from)}
+      ${field("Subject", email.subject)}
+      ${field("To", email.to)}
+      ${field("Date", email.date)}
+      <div class="field">
+        <span class="label">Message</span>
+        <pre class="body">${escapeHtml(email.body || email.snippet || "(No message body)")}</pre>
+      </div>
+    `;
+    webhookEmailsEl.append(card);
+  }
 }
 
 async function openEmail(id) {
@@ -370,3 +413,7 @@ document.getElementById('drive-upload').onchange = (event) => driveAction(async 
   } finally { input.value = ''; input.disabled = false; }
 });
 loadStatus().catch((error) => { statusEl.textContent = error.message; });
+pollGmailWebhook().catch((error) => { webhookStatusEl.textContent = error.message; });
+setInterval(() => {
+  pollGmailWebhook().catch((error) => { webhookStatusEl.textContent = error.message; });
+}, 5000);

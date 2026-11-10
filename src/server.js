@@ -11,12 +11,14 @@ import {
   listEmails,
   parseEmailIntent,
 } from "./gmail.js";
+import { fetchGmailNotificationEmails } from "./gmail-events.js";
 
 import { drive, driveConnected } from "./drive.js";
 import { generateReply, GeminiError } from "./gemini.js";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
+let latestGmailNotification = null;
 
 // Browser mutations must originate from this local app.
 app.use((req, res, next) => {
@@ -29,7 +31,7 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: "15mb" }));
 app.use(express.static(path.resolve("public")));
 
-app.post("/integrations/webhook/gmail-events", (req, res) => {
+app.post("/integrations/webhook/gmail-events", async (req, res) => {
   const message = req.body?.message;
   if (!message || typeof message !== "object" || typeof message.messageId !== "string") {
     return res.status(400).json({ error: "Invalid Pub/Sub push envelope." });
@@ -40,19 +42,47 @@ app.post("/integrations/webhook/gmail-events", (req, res) => {
     try {
       notification = JSON.parse(Buffer.from(message.data, "base64").toString("utf8"));
     } catch {
-      console.warn("Pub/Sub message received but its data was not JSON.", {
+      console.log("Webhook received.", {
         messageId: message.messageId,
+        payload: "non-JSON Pub/Sub test message",
       });
-      return res.sendStatus(204);
+      latestGmailNotification = {
+        messageId: message.messageId,
+        receivedAt: new Date().toISOString(),
+      };
+      return res.status(200).json({ received: true, messageId: message.messageId });
     }
   }
 
-  console.log("Gmail Pub/Sub notification received.", {
-    messageId: message.messageId,
-    emailAddress: notification?.emailAddress,
-    historyId: notification?.historyId,
-  });
-  res.sendStatus(204);
+  try {
+    let emails = notification?.historyId
+      ? await fetchGmailNotificationEmails(String(notification.historyId))
+      : [];
+    if (!emails.length && latestGmailNotification?.messageId === message.messageId) {
+      emails = latestGmailNotification.emails || [];
+    }
+    latestGmailNotification = {
+      messageId: message.messageId,
+      emailAddress: notification?.emailAddress,
+      historyId: notification?.historyId,
+      receivedAt: new Date().toISOString(),
+      emails,
+    };
+    console.log("Webhook received.", {
+      messageId: latestGmailNotification.messageId,
+      emailAddress: latestGmailNotification.emailAddress,
+      historyId: latestGmailNotification.historyId,
+      emailsFetched: emails.length,
+    });
+    res.status(200).json({ received: true, ...latestGmailNotification, emailsFetched: emails.length });
+  } catch (error) {
+    console.error("Could not fetch Gmail messages for Pub/Sub notification:", error.message);
+    res.status(500).json({ error: "Could not process Gmail notification. Pub/Sub can retry delivery." });
+  }
+});
+
+app.get("/api/gmail-events/latest", (_req, res) => {
+  res.json({ notification: latestGmailNotification });
 });
 
 app.get("/api/status", async (_req, res) => {
