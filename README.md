@@ -28,12 +28,40 @@ GOOGLE_CLIENT_ID=...
 GOOGLE_CLIENT_SECRET=...
 GOOGLE_REDIRECT_URI=http://localhost:3000/auth/google/callback
 GEMINI_API_KEY=...
+DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DATABASE
 ```
 
 ```bash
 npm install
 npm start
 ```
+
+## PostgreSQL
+
+`src/db.js` exports `connectDatabase()` to test the configured connection, `query(text, values)` for parameterized queries, and `closeDatabase()` to close the connection pool. The server verifies the database connection before listening and exits with an explicit error if it cannot connect:
+
+```js
+import { connectDatabase, query } from "./db.js";
+
+await connectDatabase();
+const result = await query("SELECT $1::text AS message", ["Connected"]);
+```
+
+Set `DATABASE_URL` in `.env` to your PostgreSQL connection URL. The pool is created on first use, and the server connects automatically during startup.
+
+## FastAPI service
+
+The FastAPI service lives in `server/`. It reads configuration from environment variables, the project-root `.env`, and `server/.env`, in that order of precedence. It connects to PostgreSQL before serving requests, creates the Gmail webhook event table if needed, and closes the pool on shutdown.
+
+```bash
+cd server
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+fastapi dev app/main.py
+```
+
+Visit http://127.0.0.1:8000/docs for the API docs or http://127.0.0.1:8000/health to check the database connection.
 
 Open http://localhost:3000, click **Connect / reconnect Google**, and approve Gmail read access and Drive access. Existing Gmail users must reconnect once: enabling Drive API does not add permissions to the saved token.
 
@@ -57,7 +85,7 @@ Use the **Chat with Jarvis** panel to have a conversation powered by Gemini. Cha
 The full `https://www.googleapis.com/auth/drive` scope is required to manage your existing files. Google may require adding this scope to the OAuth consent screen's Data Access configuration. Keep your account listed as a test user while the OAuth app is in testing.
 
 API routes:
-- `POST /integrations/webhook/gmail-events` accepts Pub/Sub push notifications, uses the Gmail history ID to fetch changed messages, logs the receipt, and returns a JSON acknowledgment. The app shows the latest message sender, subject, recipient, date, and body in the Gmail panel. Configure a Pub/Sub push subscription to target the public HTTPS URL for this route. Gmail must also be configured to publish mailbox changes to the subscription's topic; publishing a test message in Pub/Sub only tests delivery, it does not create a Gmail event.
+- `POST /integrations/webhook/gmail-events` accepts Pub/Sub push notifications and stores each message in PostgreSQL's `gmail_pubsub_events` table. Duplicate Pub/Sub message IDs are acknowledged without creating duplicate rows. Configure the push subscription to send an OIDC token for the expected audience and service account, then set `GMAIL_PUBSUB_AUDIENCE` and `GMAIL_PUBSUB_SERVICE_ACCOUNT` in the project-root `.env`. Gmail must also be configured to publish mailbox changes to the subscription's topic; publishing a test message in Pub/Sub only tests delivery, it does not create a Gmail event.
 - Set `GMAIL_PUBSUB_TOPIC` to the full topic name (for example, `projects/PROJECT_ID/topics/TOPIC_ID`) and run `npm run watch:gmail` to enable Gmail mailbox notifications for the connected account and save the history cursor. Run it once after installing this update, then renew the watch regularly; watches expire after at most seven days. Grant Gmail's service agent permission to publish to the topic. The command prints the expiration returned by Gmail.
 - `GET /api/drive/files?search=budget&parent=FOLDER_ID&trash=false&pageToken=...`
 - `POST /api/drive/files` with `{ "name": "Projects", "folder": true, "parent": "root" }`, or `{ "name": "file.txt", "content": "BASE64", "mimeType": "text/plain", "parent": "root" }`
