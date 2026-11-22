@@ -63,6 +63,19 @@ fastapi dev app/main.py
 
 Visit http://127.0.0.1:8000/docs for the API docs or http://127.0.0.1:8000/health to check the database connection.
 
+### Deploy the FastAPI service to Vercel
+
+Import the repository in Vercel. Set **Root Directory** to `server` and **Framework Preset** to **FastAPI**. Vercel installs `server/requirements.txt` and loads the app through `app/server.py`. See [FastAPI on Vercel](https://vercel.com/docs/frameworks/backend/fastapi).
+
+Set these in the Vercel project's **Production Environment Variables** before deploying:
+
+- `DATABASE_URL` is a hosted PostgreSQL connection URL that Vercel can reach. The database role must be able to create the Jarvis tables on first startup and read and write them afterward.
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GMAIL_REFRESH_TOKEN` are the OAuth client ID, client secret, and refresh token from the same Gmail authorization. For credentials obtained with `app.gmail_auth`, the repo-root `token.json` contains the corresponding `client_id`, `client_secret`, and `refresh_token` fields. Enter the values in Vercel's environment settings.
+- `GMAIL_PUBSUB_SERVICE_ACCOUNT` is the push subscription's authenticated service account email. `GMAIL_PUBSUB_AUDIENCE` matches the subscription's explicit audience or, when that field is blank, its full HTTPS endpoint URL.
+- `GMAIL_SYNC_TOKEN` enables the optional manual sync endpoint.
+
+After deployment, check `/health`. Point the authenticated Pub/Sub push subscription at `https://YOUR-VERCEL-DOMAIN/integrations/webhook/gmail-events` and use that same URL as the audience if Pub/Sub uses the default. The webhook must be reachable by Google. From your local `server` directory, run `python -m app.gmail_watch` with `DATABASE_URL` set to the same hosted database and `GMAIL_PUBSUB_TOPIC` set to your topic. That command initializes the cloud database checkpoint and registers or renews the Gmail watch.
+
 ### Save incoming Gmail messages
 
 Set `DATABASE_URL` in `server/.env`. In the Google Cloud project with Gmail API enabled, download the JSON for a [Desktop app OAuth client](https://developers.google.com/workspace/gmail/api/quickstart/python). From `server`, with the virtual environment activated, connect the Gmail account:

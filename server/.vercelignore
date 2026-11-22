@@ -1,0 +1,8 @@
+.env
+.env.*
+token.json
+credentials.json
+client_secret*.json
+.venv/
+old_venv/
+tests/

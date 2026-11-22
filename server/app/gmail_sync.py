@@ -20,14 +20,17 @@ def gmail_token_path() -> Path:
 
 
 def load_gmail_credentials() -> Credentials | None:
-    token_path = gmail_token_path()
-    if not token_path.is_file():
-        return None
-
-    token = json.loads(token_path.read_text(encoding="utf-8"))
-    client_id = token.get("client_id") or os.getenv("GOOGLE_CLIENT_ID")
-    client_secret = token.get("client_secret") or os.getenv("GOOGLE_CLIENT_SECRET")
-    refresh_token = token.get("refresh_token")
+    refresh_token = os.getenv("GMAIL_REFRESH_TOKEN")
+    client_id = os.getenv("GOOGLE_CLIENT_ID")
+    client_secret = os.getenv("GOOGLE_CLIENT_SECRET")
+    if not refresh_token:
+        token_path = gmail_token_path()
+        if not token_path.is_file():
+            return None
+        token = json.loads(token_path.read_text(encoding="utf-8"))
+        client_id = token.get("client_id") or client_id
+        client_secret = token.get("client_secret") or client_secret
+        refresh_token = token.get("refresh_token")
     if not (client_id and client_secret and refresh_token):
         return None
     return Credentials(
