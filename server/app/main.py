@@ -2,10 +2,12 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 
+from .api.v1.gmail import router as gmail_router
 from .api.v1.webhooks import router as webhook_router
 from .core.config import get_database_url
-from .db.gmail_events import initialize_gmail_event_store
-from .db.pool import open_pool
+from .gmail_integrations.gmail_events import initialize_gmail_event_store
+from .gmail_integrations.pool import open_pool
+from .gmail_sync import initialize_gmail_message_store
 
 
 @asynccontextmanager
@@ -17,9 +19,10 @@ async def lifespan(app: FastAPI):
 
     try:
         initialize_gmail_event_store(pool)
+        initialize_gmail_message_store(pool)
     except Exception as error:
         pool.close()
-        raise RuntimeError("FastAPI could not initialize Gmail webhook storage.") from error
+        raise RuntimeError("FastAPI could not initialize Gmail storage.") from error
 
     app.state.db_pool = pool
     print("FastAPI PostgreSQL connection established.")
@@ -30,6 +33,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Jarvis API", lifespan=lifespan)
+app.include_router(gmail_router)
 app.include_router(webhook_router)
 
 

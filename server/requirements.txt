@@ -1,5 +1,6 @@
 fastapi[standard]>=0.115,<1
 google-auth>=2,<3
+google-auth-oauthlib>=1.2,<2
 psycopg[binary,pool]>=3.2,<4
 python-dotenv>=1,<2
 uvicorn[standard]>=0.30,<1

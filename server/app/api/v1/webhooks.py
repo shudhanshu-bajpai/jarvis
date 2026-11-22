@@ -1,6 +1,7 @@
 import base64
 import binascii
 import json
+import logging
 from datetime import datetime
 from typing import Annotated, Any
 
@@ -14,10 +15,12 @@ from ...core.config import (
     get_gmail_pubsub_audience,
     get_gmail_pubsub_service_account,
 )
-from ...db.gmail_events import store_gmail_pubsub_event
+from ...gmail_integrations.gmail_events import store_gmail_pubsub_event
+from .gmail import run_gmail_sync
 
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 class PubSubMessage(BaseModel):
@@ -46,10 +49,12 @@ def verify_pubsub_identity(
             detail="Gmail Pub/Sub authentication is not configured.",
         )
     if not authorization or not authorization.startswith("Bearer "):
+        logger.warning("Gmail webhook rejected a request without a Pub/Sub bearer token.")
         raise HTTPException(status_code=401, detail="Missing Pub/Sub bearer token.")
 
     token = authorization.removeprefix("Bearer ").strip()
     if not token:
+        logger.warning("Gmail webhook rejected an empty Pub/Sub bearer token.")
         raise HTTPException(status_code=401, detail="Missing Pub/Sub bearer token.")
 
     try:
@@ -59,6 +64,7 @@ def verify_pubsub_identity(
             audience=audience,
         )
     except ValueError as error:
+        logger.warning("Gmail webhook rejected a Pub/Sub token that failed verification. Check the push audience.")
         raise HTTPException(status_code=401, detail="Invalid Pub/Sub bearer token.") from error
     except GoogleAuthError as error:
         raise HTTPException(
@@ -67,12 +73,13 @@ def verify_pubsub_identity(
         ) from error
 
     if claims.get("email") != service_account or claims.get("email_verified") is not True:
+        logger.warning("Gmail webhook rejected the Pub/Sub push identity. Check the configured service account.")
         raise HTTPException(status_code=401, detail="Pub/Sub identity is not authorized.")
 
 
 def decode_notification(data: str) -> dict[str, Any] | None:
     try:
-        decoded = base64.b64decode(data, validate=True)
+        decoded = base64.b64decode(data + "=" * (-len(data) % 4), altchars=b"-_", validate=True)
     except (binascii.Error, ValueError) as error:
         raise HTTPException(status_code=400, detail="Invalid Pub/Sub message data.") from error
 
@@ -117,6 +124,9 @@ def receive_gmail_pubsub_event(envelope: PubSubEnvelope, request: Request) -> di
         notification=notification,
         envelope=envelope_data,
     )
+    if email_address and history_id:
+        # Retry sync on redelivery even when the notification row was already saved.
+        run_gmail_sync(request, mailbox=email_address)
     return {
         "received": True,
         "messageId": envelope.message.message_id,

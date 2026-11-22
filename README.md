@@ -63,6 +63,24 @@ fastapi dev app/main.py
 
 Visit http://127.0.0.1:8000/docs for the API docs or http://127.0.0.1:8000/health to check the database connection.
 
+### Save incoming Gmail messages
+
+Set `DATABASE_URL` in `server/.env`. In the Google Cloud project with Gmail API enabled, download the JSON for a [Desktop app OAuth client](https://developers.google.com/workspace/gmail/api/quickstart/python). From `server`, with the virtual environment activated, connect the Gmail account:
+
+```bash
+pip install -r requirements.txt
+python -m app.gmail_auth /absolute/path/to/client_secret.json
+fastapi dev app/main.py
+```
+
+The sign-in command requests read-only access and saves credentials in the repo-root `token.json`. Set `GMAIL_TOKEN_FILE` to an absolute path to use a different token file. Older token files lacking OAuth client fields use `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from the environment.
+
+For automatic saving, configure an authenticated Pub/Sub push subscription targeting your server's publicly reachable HTTPS endpoint at `/integrations/webhook/gmail-events`. Grant `gmail-api-push@system.gserviceaccount.com` publisher access to the topic. Set `GMAIL_PUBSUB_TOPIC` to the topic's full resource name, `GMAIL_PUBSUB_AUDIENCE` to the push token audience, and `GMAIL_PUBSUB_SERVICE_ACCOUNT` to the push service account email in `server/.env`. See [Google's Gmail push guide](https://developers.google.com/workspace/gmail/api/guides/push).
+
+From `server` with the virtual environment activated, run `python -m app.gmail_watch` to initialize the mailbox checkpoint and register the watch. Run the same command daily to renew it. After setup, each authenticated Gmail notification triggers a sync and newly received messages are saved in PostgreSQL's `gmail_messages` table. Each row contains the sender, subject, received time, and the Gmail response containing the message body and attachment references.
+
+For manual catch-up, set `GMAIL_SYNC_TOKEN` to a private random value in `server/.env`, restart FastAPI, and use **Authorize** in the API docs before executing `POST /integrations/gmail/sync`. The response includes the number of new rows in `messages_saved`.
+
 Open http://localhost:3000, click **Connect / reconnect Google**, and approve Gmail read access and Drive access. Existing Gmail users must reconnect once: enabling Drive API does not add permissions to the saved token.
 
 Then ask:
@@ -85,8 +103,7 @@ Use the **Chat with Jarvis** panel to have a conversation powered by Gemini. Cha
 The full `https://www.googleapis.com/auth/drive` scope is required to manage your existing files. Google may require adding this scope to the OAuth consent screen's Data Access configuration. Keep your account listed as a test user while the OAuth app is in testing.
 
 API routes:
-- `POST /integrations/webhook/gmail-events` accepts Pub/Sub push notifications and stores each message in PostgreSQL's `gmail_pubsub_events` table. Duplicate Pub/Sub message IDs are acknowledged without creating duplicate rows. Configure the push subscription to send an OIDC token for the expected audience and service account, then set `GMAIL_PUBSUB_AUDIENCE` and `GMAIL_PUBSUB_SERVICE_ACCOUNT` in the project-root `.env`. Gmail must also be configured to publish mailbox changes to the subscription's topic; publishing a test message in Pub/Sub only tests delivery, it does not create a Gmail event.
-- Set `GMAIL_PUBSUB_TOPIC` to the full topic name (for example, `projects/PROJECT_ID/topics/TOPIC_ID`) and run `npm run watch:gmail` to enable Gmail mailbox notifications for the connected account and save the history cursor. Run it once after installing this update, then renew the watch regularly; watches expire after at most seven days. Grant Gmail's service agent permission to publish to the topic. The command prints the expiration returned by Gmail.
+- `POST /integrations/webhook/gmail-events` records authenticated Pub/Sub notifications in `gmail_pubsub_events` and syncs new Gmail messages into `gmail_messages`.
 - `GET /api/drive/files?search=budget&parent=FOLDER_ID&trash=false&pageToken=...`
 - `POST /api/drive/files` with `{ "name": "Projects", "folder": true, "parent": "root" }`, or `{ "name": "file.txt", "content": "BASE64", "mimeType": "text/plain", "parent": "root" }`
 - `PATCH /api/drive/files/:id` with `name`, `parent`, or boolean `trashed`.

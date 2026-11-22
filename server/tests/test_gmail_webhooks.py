@@ -70,7 +70,8 @@ class GmailWebhookTests(unittest.TestCase):
 
         self.assertEqual(raised.exception.status_code, 400)
 
-    def test_stores_gmail_notification_and_acknowledges_message(self) -> None:
+    @patch("server.app.api.v1.webhooks.run_gmail_sync")
+    def test_stores_gmail_notification_and_acknowledges_message(self, sync: Mock) -> None:
         notification = {"emailAddress": "user@example.com", "historyId": "123456"}
         encoded = base64.b64encode(json.dumps(notification).encode()).decode()
         envelope = PubSubEnvelope.model_validate(
@@ -98,6 +99,16 @@ class GmailWebhookTests(unittest.TestCase):
             "123456",
         ))
         self.assertEqual(connection.parameters[4], datetime(2026, 11, 17, 10, tzinfo=timezone.utc))
+        sync.assert_called_once_with(self.request, mailbox="user@example.com")
+
+    @patch("server.app.api.v1.webhooks.run_gmail_sync")
+    def test_retries_sync_when_a_stored_notification_is_redelivered(self, sync: Mock) -> None:
+        self.app.state.db_pool = FakePool(inserted=False)
+        data = base64.b64encode(b'{"emailAddress":"user@example.com","historyId":"123456"}').decode()
+        envelope = PubSubEnvelope.model_validate({"message": {"messageId": "message-123", "data": data}})
+
+        self.assertTrue(receive_gmail_pubsub_event(envelope, self.request)["duplicate"])
+        sync.assert_called_once_with(self.request, mailbox="user@example.com")
 
     def test_acknowledges_duplicate_message(self) -> None:
         self.app.state.db_pool = FakePool(inserted=False)
