@@ -74,6 +74,8 @@ Set these in the Vercel project's **Production Environment Variables** before de
 - `GMAIL_PUBSUB_SERVICE_ACCOUNT` is the push subscription's authenticated service account email. `GMAIL_PUBSUB_AUDIENCE` matches the subscription's explicit audience or, when that field is blank, its full HTTPS endpoint URL.
 - `GMAIL_SYNC_TOKEN` enables the optional manual sync endpoint.
 
+For Supabase, copy the **Transaction pooler** URI from **Connect**. It uses a `*.pooler.supabase.com` hostname and port `6543`. Use the URL-encoded database password and add `sslmode=require` to the URI. Jarvis limits each function instance to one client connection and disables prepared statements for this endpoint. See [Supabase connection options](https://supabase.com/docs/guides/database/connecting-to-postgres).
+
 After deployment, check `/health`. Point the authenticated Pub/Sub push subscription at `https://YOUR-VERCEL-DOMAIN/integrations/webhook/gmail-events` and use that same URL as the audience if Pub/Sub uses the default. The webhook must be reachable by Google. From your local `server` directory, run `python -m app.gmail_watch` with `DATABASE_URL` set to the same hosted database and `GMAIL_PUBSUB_TOPIC` set to your topic. That command initializes the cloud database checkpoint and registers or renews the Gmail watch.
 
 ### Save incoming Gmail messages
