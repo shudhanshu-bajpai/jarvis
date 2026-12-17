@@ -92,7 +92,8 @@ def get_added_ids(session: AuthorizedSession, history_id: str) -> tuple[set[str]
 
 def store_message(connection, mailbox: str, message: dict, started_at: datetime | None) -> int:
     labels = set(message.get("labelIds", []))
-    if "DRAFT" in labels or ("SENT" in labels and "INBOX" not in labels):
+    # Keep both INBOX and SENT messages for full thread reconstruction and voice matching.
+    if "DRAFT" in labels:
         return 0
     received_at = datetime.fromtimestamp(int(message["internalDate"]) / 1000, tz=timezone.utc)
     if started_at is not None and received_at < started_at:

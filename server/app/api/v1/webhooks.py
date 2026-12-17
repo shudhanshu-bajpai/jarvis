@@ -79,7 +79,8 @@ def verify_pubsub_identity(
 
 def decode_notification(data: str) -> dict[str, Any] | None:
     try:
-        decoded = base64.b64decode(data + "=" * (-len(data) % 4), altchars=b"-_", validate=True)
+        normalized = data.strip().replace("-", "+").replace("_", "/")
+        decoded = base64.b64decode(normalized + "=" * (-len(normalized) % 4), validate=True)
     except (binascii.Error, ValueError) as error:
         raise HTTPException(status_code=400, detail="Invalid Pub/Sub message data.") from error
 
